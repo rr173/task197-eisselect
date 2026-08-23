@@ -9,7 +9,8 @@ WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOTOOLCHAIN=local go build -o /app/eisselect ./cmd/eisselect
+RUN CGO_ENABLED=0 GOTOOLCHAIN=local go build ./... \
+    && CGO_ENABLED=0 GOTOOLCHAIN=local go build -o /app/eisselect ./cmd/eisselect
 
 EXPOSE 8080
 ENTRYPOINT ["/app/eisselect"]

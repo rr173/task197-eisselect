@@ -28,7 +28,7 @@ go run ./cmd/eisselect --addr :8080 --db ./task197-eisselect.db
 | 能力 | 入口 |
 | --- | --- |
 | 数据集创建/列表/详情/谱点/归档/哈希 | `POST /api/datasets`、`GET /api/datasets`、`GET /api/datasets/{id}`、`GET /api/datasets/{id}/points`、`POST /api/datasets/{id}/archive`、`GET /api/datasets/{id}/hash` |
-| 拓扑登记/查询/更新/停用/恢复/阻抗预览 | `POST /api/topologies`、`GET /api/topologies`、`GET /api/topologies/{id}`、`GET /api/topologies/{id}/elements`、`PUT /api/topologies/{id}`、`POST /api/topologies/{id}/disable`、`POST /api/topologies/{id}/recover`、`GET /api/topologies/{id}/impedance` |
+| 拓扑登记/查询/更新/停用/恢复/阻抗预览 | `POST /api/topologies`、`GET /api/topologies`、`GET /api/topologies/{id}`、`GET /api/topologies/{id}/nodes`、`PUT /api/topologies/{id}`、`POST /api/topologies/{id}/disable`、`POST /api/topologies/{id}/recover`、`GET /api/topologies/{id}/impedance` |
 | 拟合任务创建/列表/详情/执行/取消/迭代 | `POST /api/fits`、`GET /api/fits`、`GET /api/fits/{id}`、`POST /api/fits/{id}/run`、`POST /api/fits/{id}/cancel`、`GET /api/fits/{id}/iterations` |
 | 残差诊断 | `POST /api/fits/{id}/residual`、`GET /api/fits/{id}/residuals`、`GET /api/residuals/{id}` |
 | 频段屏蔽 | `POST /api/masks`、`GET /api/datasets/{id}/masks`、`GET /api/datasets/{id}/masks/impact`、`DELETE /api/masks/{id}` |
