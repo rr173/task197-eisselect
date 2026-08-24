@@ -204,3 +204,45 @@ func NormalizeObjective(v float64) float64 {
 	}
 	return v
 }
+
+// HasActiveFit 报告是否有 queued/running 的拟合任务引用 topologyID。
+// 拓扑被活动拟合任务引用时不得修改节点定义，否则任务使用的模型
+// 会与保存的拓扑定义不一致（参数向量形状、边界、元件种类错配）。
+func (s *Store) HasActiveFit(topologyID int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(
+		`SELECT COUNT(*) FROM fit_tasks WHERE topology_id = ? AND status IN ('queued', 'running')`,
+		topologyID).Scan(&n)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// ListActiveFitTasks 返回引用 topologyID 的全部 queued/running 拟合任务，
+// 用于"拓扑被活动任务引用"冲突错误中列出阻碍更新的任务。
+func (s *Store) ListActiveFitTasks(topologyID int64) ([]model.FitTask, error) {
+	rows, err := s.db.Query(`
+		SELECT id, dataset_id, topology_id, status, iterations, objective,
+		       chi_squared, params_json, residual_json, message, created_at, updated_at
+		FROM fit_tasks WHERE topology_id = ? AND status IN ('queued', 'running')
+		ORDER BY id`, topologyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.FitTask
+	for rows.Next() {
+		var t model.FitTask
+		var created, updated string
+		if err := rows.Scan(&t.ID, &t.DatasetID, &t.TopologyID, &t.Status, &t.Iterations,
+			&t.Objective, &t.ChiSquared, &t.ParamsJSON, &t.ResidualJSON, &t.Message,
+			&created, &updated); err != nil {
+			return nil, err
+		}
+		t.CreatedAt = parseTime(created)
+		t.UpdatedAt = parseTime(updated)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}

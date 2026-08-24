@@ -111,6 +111,10 @@ func (s *Store) GetNodes(topologyID int64) ([]model.ElementNode, error) {
 }
 
 // UpdateTopology 更新拓扑描述与节点定义（覆盖式，单事务）。
+//
+// 引用保护：拓扑被 queued/running 拟合任务引用时拒绝修改节点定义，
+// 否则活动任务后续编译得到的模型会与保存的拓扑不一致。
+// 已停用拓扑同样不可修改（终态）。
 func (s *Store) UpdateTopology(id int64, req model.UpdateTopologyRequest) (*model.Topology, []model.ElementNode, error) {
 	top, err := s.GetTopology(id)
 	if err != nil {
@@ -118,6 +122,12 @@ func (s *Store) UpdateTopology(id int64, req model.UpdateTopologyRequest) (*mode
 	}
 	if top.Status == model.TopologyDisabled {
 		return nil, nil, model.Errorf(model.ErrStateForbidden, "已停用拓扑不可修改")
+	}
+	if active, err := s.HasActiveFit(id); err != nil {
+		return nil, nil, err
+	} else if active {
+		return nil, nil, model.Errorf(model.ErrConflict,
+			"拓扑被活动拟合任务引用，不可修改节点定义")
 	}
 	now := Now()
 	nodes := buildNodes(req.Nodes)

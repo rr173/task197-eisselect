@@ -1,6 +1,9 @@
 package service
 
 import (
+	"fmt"
+	"strings"
+
 	"task197-eisselect/internal/model"
 	"task197-eisselect/internal/topology"
 )
@@ -47,10 +50,29 @@ func (a *App) ListTopologies() ([]model.Topology, error) {
 }
 
 // UpdateTopology 更新拓扑：编译校验新节点定义后覆盖式写入。
+//
+// 引用保护：拓扑被 queued/running 拟合任务引用时禁止修改节点定义。
+// 否则任务后续 fitContext 重新编译得到的模型（参数向量形状、边界、
+// 元件种类）会与任务创建时的拓扑不一致，导致参数向量错配或静默错配。
+// 已停用拓扑同样不可修改（终态）。需要修订请登记新拓扑。
 func (a *App) UpdateTopology(id int64, req model.UpdateTopologyRequest) (*model.Topology, []model.ElementNode, error) {
 	top, err := a.Store.GetTopology(id)
 	if err != nil {
 		return nil, nil, err
+	}
+	if top.Status == model.TopologyDisabled {
+		return nil, nil, model.Errorf(model.ErrStateForbidden, "已停用拓扑不可修改")
+	}
+	if active, err := a.Store.HasActiveFit(id); err != nil {
+		return nil, nil, err
+	} else if active {
+		tasks, _ := a.Store.ListActiveFitTasks(id)
+		ids := make([]string, 0, len(tasks))
+		for _, t := range tasks {
+			ids = append(ids, fmt.Sprintf("#%d(%s)", t.ID, t.Status))
+		}
+		return nil, nil, model.Errorf(model.ErrConflict,
+			"拓扑被活动拟合任务引用 %s，不可修改节点定义（请登记新拓扑）", strings.Join(ids, ", "))
 	}
 	nodes := make([]model.ElementNode, 0, len(req.Nodes))
 	for i, nr := range req.Nodes {
@@ -72,6 +94,9 @@ func (a *App) UpdateTopology(id int64, req model.UpdateTopologyRequest) (*model.
 }
 
 // DisableTopology 停用拓扑。停用是终态；拟合失败拓扑可修订后重新激活。
+//
+// 引用保护：拓扑被 queued/running 拟合任务引用时不可停用，
+// 否则活动任务将引用一个已停用的拓扑，处于不一致状态。
 func (a *App) DisableTopology(id int64) (*model.Topology, error) {
 	top, err := a.Store.GetTopology(id)
 	if err != nil {
@@ -83,6 +108,17 @@ func (a *App) DisableTopology(id int64) (*model.Topology, error) {
 	if top.Status != model.TopologyRunnable && top.Status != model.TopologyFailed {
 		return nil, model.Errorf(model.ErrStateForbidden,
 			"拓扑状态 %s 不可停用", top.Status)
+	}
+	if active, err := a.Store.HasActiveFit(id); err != nil {
+		return nil, err
+	} else if active {
+		tasks, _ := a.Store.ListActiveFitTasks(id)
+		ids := make([]string, 0, len(tasks))
+		for _, t := range tasks {
+			ids = append(ids, fmt.Sprintf("#%d(%s)", t.ID, t.Status))
+		}
+		return nil, model.Errorf(model.ErrConflict,
+			"拓扑被活动拟合任务引用 %s，不可停用", strings.Join(ids, ", "))
 	}
 	return a.Store.SetTopologyStatus(id, model.TopologyDisabled)
 }
