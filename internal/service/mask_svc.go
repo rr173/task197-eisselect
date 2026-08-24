@@ -6,7 +6,19 @@ import (
 )
 
 // CreateMask 登记频段屏蔽。
+//
+// 归档数据集只能查询，不能再新增频段屏蔽：归档是终态快照，
+// 屏蔽会改写后续拟合/残差的权重集，破坏归档快照的可复现性。
+// 此处为屏蔽创建入口的边界校验；持久化层另有一道防御。
 func (a *App) CreateMask(req model.CreateMaskRequest) (*model.BandMask, error) {
+	ds, err := a.Store.GetDataset(req.DatasetID)
+	if err != nil {
+		return nil, err
+	}
+	if ds.Status == model.DatasetArchived {
+		return nil, model.Errorf(model.ErrStateForbidden,
+			"数据集 %d 已归档，不可新增频段屏蔽（仅可查询）", req.DatasetID)
+	}
 	return a.Store.CreateMask(req)
 }
 

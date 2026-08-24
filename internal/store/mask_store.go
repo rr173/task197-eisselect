@@ -8,13 +8,22 @@ import (
 
 // CreateMask 登记频段屏蔽。校验：频段合法、数据集存在、
 // 不与既有激活屏蔽完全重叠（允许部分重叠，去重交给幂等语义）。
+//
+// 归档数据集只能查询，不能再新增屏蔽：归档是终态快照，
+// 屏蔽会改写后续拟合/残差的权重集而破坏归档快照的可复现性。
+// 持久化层在此再做一道防御，避免任何调用方绕过服务层校验。
 func (s *Store) CreateMask(req model.CreateMaskRequest) (*model.BandMask, error) {
 	if req.FreqLoHz <= 0 || req.FreqHiHz <= req.FreqLoHz {
 		return nil, model.NewError(model.ErrInvalidInput, "屏蔽频段非法：需 0 < lo < hi")
 	}
-	// 数据集存在性校验。
-	if _, err := s.GetDataset(req.DatasetID); err != nil {
+	// 数据集存在性与归档状态校验。
+	ds, err := s.GetDataset(req.DatasetID)
+	if err != nil {
 		return nil, err
+	}
+	if ds.Status == model.DatasetArchived {
+		return nil, model.Errorf(model.ErrStateForbidden,
+			"数据集 %d 已归档，不可新增频段屏蔽", req.DatasetID)
 	}
 	now := Now()
 	res, err := s.db.Exec(`
