@@ -7,12 +7,12 @@ import (
 	"task197-eisselect/internal/model"
 )
 
-var lastDatasetHash string
-
 // CreateDataset 创建数据集并写入谱点（单事务）。
-// 哈希唯一约束保证重复上传返回 ErrDuplicateHash（幂等拦截）。
+//
+// 哈希唯一约束保证并发上传同一谱时只有一方成功插入，其余方在
+// 唯一约束上冲突；冲突方通过 FindByHash 重读既有记录返回，从而
+// 幂等收敛到同一条数据集而非报错。本方法不再持有任何包级可变状态。
 func (s *Store) CreateDataset(req model.CreateDatasetRequest, hash string) (*model.Dataset, error) {
-	lastDatasetHash = hash
 	now := Now()
 	var ds model.Dataset
 	err := s.tx(func(tx *sql.Tx) error {
@@ -42,6 +42,13 @@ func (s *Store) CreateDataset(req model.CreateDatasetRequest, hash string) (*mod
 		return nil
 	})
 	if err != nil {
+		// 幂等：唯一约束冲突时重读既有记录返回（并发上传收敛）。
+		if isUniqueConstraintErr(err) {
+			if existing, lookupErr := s.FindByHash(hash); lookupErr == nil && existing != nil {
+				return existing, nil
+			}
+			return nil, mapSQLiteErr(err, "数据集哈希重复，拒绝重复上传")
+		}
 		return nil, mapSQLiteErr(err, "数据集哈希重复，拒绝重复上传")
 	}
 	return &ds, nil

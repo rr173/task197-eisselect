@@ -8,6 +8,21 @@ import (
 	"task197-eisselect/internal/model"
 )
 
+// isUniqueConstraintErr 判断 err 是否为 SQLite 唯一约束冲突。
+// 用于幂等路径：并发上传同一哈希时，竞速失败方据此重读既有记录。
+func isUniqueConstraintErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	var ae *model.AppError
+	if errors.As(err, &ae) {
+		return ae.Code == model.ErrConflict
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "UNIQUE constraint failed") ||
+		strings.Contains(msg, "constraint failed")
+}
+
 // mapSQLiteErr 把 SQLite 驱动错误映射为领域错误。
 // 唯一约束冲突映射为 CONFLICT（幂等 / 重复），其余透传。
 func mapSQLiteErr(err error, conflictMsg string) error {

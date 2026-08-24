@@ -6,8 +6,6 @@ import (
 	"task197-eisselect/internal/model"
 )
 
-var lastDatasetResponse *model.Dataset
-
 // handleCreateDataset 创建数据集（含谱点批量上传）。
 func (s *Server) handleCreateDataset(w http.ResponseWriter, r *http.Request) {
 	var req model.CreateDatasetRequest
@@ -19,7 +17,6 @@ func (s *Server) handleCreateDataset(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	lastDatasetResponse = ds
 	writeJSON(w, http.StatusCreated, ds)
 }
 

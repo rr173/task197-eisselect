@@ -5,12 +5,13 @@ import (
 	"task197-eisselect/internal/spectrum"
 )
 
-var lastDataset *model.Dataset
-
 // CreateDataset 创建数据集：校验谱点、计算哈希、幂等去重、入库。
 //
 // 幂等语义：同哈希（同条件同谱点）重复上传返回既有数据集，
-// 不重复拟合（需求约束）。
+// 不重复拟合（需求约束）。并发上传同一谱时，FindByHash 与
+// Store.CreateDataset 之间存在 TOCTOU 窗口——竞速失败方会在
+// 唯一约束上冲突，此时由 Store 层重读既有记录返回，保证所有
+// 并发请求收敛到同一条数据集，而非报错。本方法本身无共享可变状态。
 func (a *App) CreateDataset(req model.CreateDatasetRequest) (*model.Dataset, error) {
 	pts, err := spectrum.ValidatePoints(req.Points)
 	if err != nil {
@@ -20,12 +21,10 @@ func (a *App) CreateDataset(req model.CreateDatasetRequest) (*model.Dataset, err
 	if existing, err := a.Store.FindByHash(hash); err != nil {
 		return nil, err
 	} else if existing != nil {
-		lastDataset = existing
 		return existing, nil
 	}
 	req.Points = pts
-	lastDataset, err = a.Store.CreateDataset(req, hash)
-	return lastDataset, err
+	return a.Store.CreateDataset(req, hash)
 }
 
 // GetDataset 查询数据集详情。
