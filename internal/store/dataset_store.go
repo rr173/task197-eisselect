@@ -122,6 +122,59 @@ func (s *Store) SetDatasetStatus(id int64, status model.DatasetStatus) (*model.D
 	return s.GetDataset(id)
 }
 
+// ArchiveDatasetIfQuiet 在单个写事务内完成归档前状态约束校验与状态迁移：
+// 仅当数据集处于 ready 且无排队/运行中的拟合任务时才迁移到 archived。
+// 把“检查活动任务”与“写入终态”放进同一事务，避免并发新建拟合任务与归档
+// 之间的 TOCTOU 竞态（检查通过后另一侧又插入 queued 任务）。
+func (s *Store) ArchiveDatasetIfQuiet(id int64) (*model.Dataset, error) {
+	now := Now()
+	var (
+		status string
+		active int
+	)
+	err := s.tx(func(tx *sql.Tx) error {
+		// 当前数据集状态。归档只允许从 ready 迁移。
+		if err := tx.QueryRow(
+			`SELECT status FROM datasets WHERE id = ?`, id).Scan(&status); err != nil {
+			if err == sql.ErrNoRows {
+				return model.Errorf(model.ErrNotFound, "数据集 %d 不存在", id)
+			}
+			return err
+		}
+		if model.DatasetStatus(status) == model.DatasetArchived {
+			// 已归档：幂等返回，不重复写。
+			return nil
+		}
+		if model.DatasetStatus(status) != model.DatasetReady {
+			return model.Errorf(model.ErrStateForbidden,
+				"数据集状态 %s 不可归档", status)
+		}
+		// 同事务内统计排队/运行中的拟合任务：终态归档必须等所有活动拟合结束。
+		if err := tx.QueryRow(`
+			SELECT COUNT(1) FROM fit_tasks
+			WHERE dataset_id = ? AND status IN ('queued', 'running')`, id).Scan(&active); err != nil {
+			return err
+		}
+		if active > 0 {
+			return model.Errorf(model.ErrTaskBusy,
+				"数据集仍有 %d 个排队/运行中的拟合任务，归档前需先等待其结束", active)
+		}
+		res, err := tx.Exec(`UPDATE datasets SET status = ?, updated_at = ? WHERE id = ?`,
+			model.DatasetArchived, now, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return model.Errorf(model.ErrNotFound, "数据集 %d 不存在", id)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetDataset(id)
+}
+
 // FindByHash 按内容哈希查询数据集，用于幂等检查。
 func (s *Store) FindByHash(hash string) (*model.Dataset, error) {
 	row := s.db.QueryRow(`

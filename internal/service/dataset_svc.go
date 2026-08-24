@@ -42,20 +42,14 @@ func (a *App) GetDatasetPoints(id int64) ([]model.Point, error) {
 	return a.Store.GetPoints(id)
 }
 
-// ArchiveDataset 归档数据集。归档是终态：仅允许从 ready 迁移。
+// ArchiveDataset 归档数据集。归档是终态，必须满足两个前置约束：
+//   - 数据集当前处于 ready；
+//   - 数据集没有排队或运行中的拟合任务（活动拟合生命周期未结束前不得归档）。
+//
+// 检查活动任务与写入终态在同一事务内完成（Store.ArchiveDatasetIfQuiet），
+// 避免与并发新建拟合任务之间的 TOCTOU 竞态。已归档时幂等返回。
 func (a *App) ArchiveDataset(id int64) (*model.Dataset, error) {
-	ds, err := a.Store.GetDataset(id)
-	if err != nil {
-		return nil, err
-	}
-	if ds.Status == model.DatasetArchived {
-		return ds, nil
-	}
-	if ds.Status != model.DatasetReady {
-		return nil, model.Errorf(model.ErrStateForbidden,
-			"数据集状态 %s 不可归档", ds.Status)
-	}
-	return a.Store.SetDatasetStatus(id, model.DatasetArchived)
+	return a.Store.ArchiveDatasetIfQuiet(id)
 }
 
 // DatasetHash 按 ID 返回数据集内容哈希（幂等标识）。
