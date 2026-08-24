@@ -45,6 +45,7 @@ func (s *Store) GetConclusion(id int64) (*model.Conclusion, error) {
 }
 
 // ListConclusions 返回结论列表（按创建时间倒序）。
+// 始终返回非 nil 切片，使空结果序列化为 JSON 数组 [] 而非 null。
 func (s *Store) ListConclusions() ([]model.Conclusion, error) {
 	rows, err := s.db.Query(`
 		SELECT id, dataset_id, selected_fit_id, selected_topology_id, status,
@@ -54,7 +55,7 @@ func (s *Store) ListConclusions() ([]model.Conclusion, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.Conclusion
+	out := make([]model.Conclusion, 0)
 	for rows.Next() {
 		var c model.Conclusion
 		var created, updated string

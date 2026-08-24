@@ -50,6 +50,7 @@ func (s *Store) GetMask(id int64) (*model.BandMask, error) {
 }
 
 // ListMasks 查询数据集的激活屏蔽。
+// 始终返回非 nil 切片，使空结果序列化为 JSON 数组 [] 而非 null。
 func (s *Store) ListMasks(datasetID int64) ([]model.BandMask, error) {
 	rows, err := s.db.Query(`
 		SELECT id, dataset_id, freq_lo_hz, freq_hi_hz, reason, status, created_at
@@ -58,7 +59,7 @@ func (s *Store) ListMasks(datasetID int64) ([]model.BandMask, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.BandMask
+	out := make([]model.BandMask, 0)
 	for rows.Next() {
 		var m model.BandMask
 		var created string

@@ -64,6 +64,7 @@ func (s *Store) GetDataset(id int64) (*model.Dataset, error) {
 }
 
 // ListDatasets 返回数据集列表（按创建时间倒序）。
+// 始终返回非 nil 切片，使空结果序列化为 JSON 数组 [] 而非 null。
 func (s *Store) ListDatasets() ([]model.Dataset, error) {
 	rows, err := s.db.Query(`
 		SELECT id, name, temperature, soc, status, hash, point_count, created_at, updated_at
@@ -72,7 +73,7 @@ func (s *Store) ListDatasets() ([]model.Dataset, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.Dataset
+	out := make([]model.Dataset, 0)
 	for rows.Next() {
 		var ds model.Dataset
 		var created, updated string
@@ -88,6 +89,7 @@ func (s *Store) ListDatasets() ([]model.Dataset, error) {
 }
 
 // GetPoints 查询数据集全部谱点（按频率升序）。
+// 始终返回非 nil 切片，使空结果序列化为 JSON 数组 [] 而非 null。
 func (s *Store) GetPoints(datasetID int64) ([]model.Point, error) {
 	rows, err := s.db.Query(`
 		SELECT frequency_hz, real_ohm, imag_ohm FROM spectrum_points
@@ -96,7 +98,7 @@ func (s *Store) GetPoints(datasetID int64) ([]model.Point, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.Point
+	out := make([]model.Point, 0)
 	for rows.Next() {
 		var p model.Point
 		if err := rows.Scan(&p.FrequencyHz, &p.Real, &p.Imag); err != nil {

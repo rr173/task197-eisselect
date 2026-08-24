@@ -47,6 +47,7 @@ func (s *Store) GetResidual(id int64) (*model.ResidualAnalysis, error) {
 }
 
 // ListResidualsByTask 查询任务的残差诊断（按创建时间倒序）。
+// 始终返回非 nil 切片，使空结果序列化为 JSON 数组 [] 而非 null。
 func (s *Store) ListResidualsByTask(taskID int64) ([]model.ResidualAnalysis, error) {
 	rows, err := s.db.Query(`
 		SELECT id, task_id, dataset_id, topology_id, kind,
@@ -57,7 +58,7 @@ func (s *Store) ListResidualsByTask(taskID int64) ([]model.ResidualAnalysis, err
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.ResidualAnalysis
+	out := make([]model.ResidualAnalysis, 0)
 	for rows.Next() {
 		var a model.ResidualAnalysis
 		var created string

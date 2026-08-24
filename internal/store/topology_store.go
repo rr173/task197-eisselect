@@ -67,6 +67,7 @@ func (s *Store) GetTopology(id int64) (*model.Topology, error) {
 }
 
 // ListTopologies 返回拓扑列表（按创建时间倒序）。
+// 始终返回非 nil 切片，使空结果序列化为 JSON 数组 [] 而非 null。
 func (s *Store) ListTopologies() ([]model.Topology, error) {
 	rows, err := s.db.Query(`
 		SELECT id, name, description, status, element_count, param_count, created_at, updated_at
@@ -75,7 +76,7 @@ func (s *Store) ListTopologies() ([]model.Topology, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.Topology
+	out := make([]model.Topology, 0)
 	for rows.Next() {
 		var top model.Topology
 		var created, updated string
@@ -91,6 +92,7 @@ func (s *Store) ListTopologies() ([]model.Topology, error) {
 }
 
 // GetNodes 查询拓扑的节点序列（按顺序）。
+// 始终返回非 nil 切片，使空结果序列化为 JSON 数组 [] 而非 null。
 func (s *Store) GetNodes(topologyID int64) ([]model.ElementNode, error) {
 	var nodesJSON string
 	err := s.db.QueryRow(`SELECT nodes_json FROM topologies WHERE id = ?`, topologyID).Scan(&nodesJSON)
@@ -100,14 +102,14 @@ func (s *Store) GetNodes(topologyID int64) ([]model.ElementNode, error) {
 		}
 		return nil, err
 	}
-	var nodes []model.ElementNode
+	out := make([]model.ElementNode, 0)
 	if nodesJSON == "" {
-		return nil, nil
+		return out, nil
 	}
-	if err := json.Unmarshal([]byte(nodesJSON), &nodes); err != nil {
+	if err := json.Unmarshal([]byte(nodesJSON), &out); err != nil {
 		return nil, err
 	}
-	return nodes, nil
+	return out, nil
 }
 
 // UpdateTopology 更新拓扑描述与节点定义（覆盖式，单事务）。

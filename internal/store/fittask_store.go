@@ -76,6 +76,7 @@ func (s *Store) GetFitTask(id int64) (*model.FitTask, error) {
 }
 
 // ListFitTasks 返回拟合任务列表（按创建时间倒序）。
+// 始终返回非 nil 切片，使空结果序列化为 JSON 数组 [] 而非 null。
 func (s *Store) ListFitTasks() ([]model.FitTask, error) {
 	rows, err := s.db.Query(`
 		SELECT id, dataset_id, topology_id, status, iterations, objective,
@@ -85,7 +86,7 @@ func (s *Store) ListFitTasks() ([]model.FitTask, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.FitTask
+	out := make([]model.FitTask, 0)
 	for rows.Next() {
 		var t model.FitTask
 		var created, updated string
@@ -124,6 +125,7 @@ func (s *Store) SaveIteration(taskID int64, it model.FitIteration) error {
 }
 
 // GetIterations 查询任务的迭代快照（按迭代号升序）。
+// 始终返回非 nil 切片，使空结果序列化为 JSON 数组 [] 而非 null。
 func (s *Store) GetIterations(taskID int64) ([]model.FitIteration, error) {
 	rows, err := s.db.Query(`
 		SELECT id, task_id, iter_no, objective, params_json, step_norm, created_at
@@ -132,7 +134,7 @@ func (s *Store) GetIterations(taskID int64) ([]model.FitIteration, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []model.FitIteration
+	out := make([]model.FitIteration, 0)
 	for rows.Next() {
 		var it model.FitIteration
 		var created string
