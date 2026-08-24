@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"path/filepath"
+	"sync"
 
 	"task197-eisselect/internal/fitting"
 	"task197-eisselect/internal/model"
@@ -44,7 +45,7 @@ func RunSmokeTest(dbPath, dir string) (*SmokeResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("打开数据库失败: %w", err)
 	}
-	app := &App{Store: st}
+	app := &App{Store: st, publishGuards: make(map[int64]*sync.Mutex)}
 
 	// ---- 第 1 步：数据集 ----
 	points := fitting.SynthesizeSpectrum(fitting.ReferenceSynth(),
@@ -203,6 +204,7 @@ func RunSmokeTest(dbPath, dir string) (*SmokeResult, error) {
 // verifyRecovery 关闭当前数据库，重新打开后校验：
 //  1. 数据集仍在；
 //  2. 拟合任务仍在，迭代快照可读（断点续传语义）。
+//
 // 返回恢复后的拟合任务 ID 与迭代快照数量。
 func verifyRecovery(dbPath string, app *App, datasetID, fitID int64) (int64, int, error) {
 	if err := app.Store.Close(); err != nil {

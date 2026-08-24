@@ -6,8 +6,6 @@ import (
 	"task197-eisselect/internal/model"
 )
 
-var lastPublishResponse *model.Conclusion
-
 // createConclusionReq 是创建比较组的请求体（封装业务入参）。
 type createConclusionReq struct {
 	DatasetID  int64                       `json:"dataset_id"`
@@ -84,6 +82,5 @@ func (s *Server) handlePublishConclusion(w http.ResponseWriter, r *http.Request)
 		writeErr(w, err)
 		return
 	}
-	lastPublishResponse = c
 	writeJSON(w, http.StatusOK, c)
 }

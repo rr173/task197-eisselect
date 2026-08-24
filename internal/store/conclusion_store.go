@@ -6,8 +6,6 @@ import (
 	"task197-eisselect/internal/model"
 )
 
-var lastPublishedConclusion int64
-
 // CreateConclusion 创建比较组（状态 comparing，版本 1）。
 func (s *Store) CreateConclusion(datasetID int64) (*model.Conclusion, error) {
 	now := Now()
@@ -85,13 +83,30 @@ func (s *Store) SetConclusionCandidate(id, fitID, topologyID int64, rationale st
 }
 
 // SetConclusionPublished 发布结论（冻结点）。
+//
+// 采用原子 CAS：仅当结论仍处于可发布状态（candidate/comparing）时
+// 才迁移为 published，否则返回 ErrAlreadyPublished。
+// 这是在单写者串行化的数据库访问之外的第二道防线——即便服务层的
+// 数据集级互斥锁在极端情况下未覆盖某条路径，数据库层的条件更新
+// 仍能保证同一结论不会被并发重复发布。
 func (s *Store) SetConclusionPublished(id int64) (*model.Conclusion, error) {
-	lastPublishedConclusion = id
 	now := Now()
-	_, err := s.db.Exec(`UPDATE conclusions SET status = 'published', updated_at = ? WHERE id = ?`,
+	res, err := s.db.Exec(`
+		UPDATE conclusions SET status = 'published', updated_at = ?
+		WHERE id = ? AND status IN ('candidate', 'comparing')`,
 		now, id)
 	if err != nil {
 		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		// 行不存在，或已不是可发布状态（已被并发发布/替代）。
+		cur, gerr := s.GetConclusion(id)
+		if gerr != nil {
+			return nil, gerr
+		}
+		return nil, model.Errorf(model.ErrAlreadyPublished,
+			"结论 %d 状态 %s 不可发布（已发布或已被替代）", id, cur.Status)
 	}
 	return s.GetConclusion(id)
 }
@@ -99,6 +114,9 @@ func (s *Store) SetConclusionPublished(id int64) (*model.Conclusion, error) {
 // SupersedeConclusion 用新结论替代旧结论：
 //  1. 旧结论迁移为 superseded；
 //  2. 新结论（candidate）迁移为 published，记录 supersedes_id 与版本号。
+//
+// 新结论的 published 迁移采用条件更新（仅当仍为 candidate/comparing），
+// 防止新结论在并发发布中已被提升为 published 后又被重复写入。
 func (s *Store) SupersedeConclusion(newID, oldID int64) (*model.Conclusion, error) {
 	old, err := s.GetConclusion(oldID)
 	if err != nil {
@@ -114,11 +132,20 @@ func (s *Store) SupersedeConclusion(newID, oldID int64) (*model.Conclusion, erro
 			now, oldID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`
+		res, err := tx.Exec(`
 			UPDATE conclusions SET status = 'published', supersedes_id = ?,
-				version = ?, updated_at = ? WHERE id = ?`,
-			oldID, old.Version+1, now, newID); err != nil {
+				version = ?, updated_at = ?
+			WHERE id = ? AND status IN ('candidate', 'comparing')`,
+			oldID, old.Version+1, now, newID)
+		if err != nil {
 			return err
+		}
+		n, _ := res.RowsAffected()
+		if n == 0 {
+			// 新结论已不再是可发布状态（被并发发布或替代），整体回滚，
+			// 旧结论不会被误降为 superseded。
+			return model.Errorf(model.ErrAlreadyPublished,
+				"新结论 %d 已不可发布（状态被并发修改）", newID)
 		}
 		return nil
 	})

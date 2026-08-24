@@ -7,8 +7,6 @@ import (
 	"task197-eisselect/internal/topology"
 )
 
-var lastConclusion *model.Conclusion
-
 // CreateConclusion 创建比较组。候选拟合任务必须是同一数据集的
 // converged 任务，且候选数至少为 2（比较才有意义）。
 func (a *App) CreateConclusion(req model.CreateConclusionRequest) (*model.Conclusion, []model.ConclusionScore, error) {
@@ -70,13 +68,21 @@ func (a *App) CreateConclusion(req model.CreateConclusionRequest) (*model.Conclu
 //
 // 语义：若数据集已有已发布结论，必须显式替代（supersede），
 // 不允许直接覆盖（ErrAlreadyPublished / ErrStateForbidden）。
+//
+// 并发安全：同一数据集上并发发布两个候选结论时，按数据集加锁
+// 串行化"检查是否有已发布结论 → 发布"的临界区，保证只有一个发布
+// 能成功，另一个在看到前者写入的已发布结论后以冲突失败。
+// 存储层 SetConclusionPublished 的条件更新作为第二道防线。
 func (a *App) PublishConclusion(id, selectedFitID, selectedTopologyID int64,
 	rationale string, supersedesID int64) (*model.Conclusion, error) {
 	c, err := a.Store.GetConclusion(id)
 	if err != nil {
 		return nil, err
 	}
-	lastConclusion = c
+	// 按数据集串行化发布：同一数据集的并发发布在此互斥。
+	unlock := a.lockDataset(c.DatasetID)
+	defer unlock()
+
 	existing, err := a.Store.PublishedConclusion(c.DatasetID)
 	if err != nil {
 		return nil, err

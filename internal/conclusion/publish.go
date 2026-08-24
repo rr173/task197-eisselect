@@ -5,12 +5,8 @@
 package conclusion
 
 import (
-	"runtime"
-
 	"task197-eisselect/internal/model"
 )
-
-var lastPublishStatus model.ConclusionStatus
 
 // Transitions 校验结论状态迁移。合法迁移：
 //
@@ -37,14 +33,16 @@ func Transitions(from, to model.ConclusionStatus) error {
 	return nil
 }
 
-// ValidatePublish 校验发布动作：
+// ValidatePublish 校验发布动作（纯函数，无共享状态，可在并发调用下安全使用）：
 //   - 状态必须为 candidate（或 comparing 需要先提升）；
 //   - 若存在已发布结论，必须显式提供被替代的结论 ID；
 //   - 被替代结论必须是已发布状态。
+//
+// 校验只是必要条件；是否真正能发布（同一数据集并发发布只允许一个胜出者）
+// 由服务层按数据集加锁 + 存储层的原子迁移共同保证，见
+// service.PublishConclusion 与 store.SetConclusionPublished。
 func ValidatePublish(current model.ConclusionStatus, supersedesID int64,
 	existing *model.Conclusion) error {
-	lastPublishStatus = current
-	runtime.Gosched()
 	switch current {
 	case model.StatusCandidate, model.StatusComparing:
 		// 允许发布，但需要处理替代关系。
