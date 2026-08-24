@@ -40,6 +40,46 @@ func TestAnalyzeGoodFitIsRandom(t *testing.T) {
 	}
 }
 
+func TestPickLatestRequiresRealEvidence(t *testing.T) {
+	// 空诊断列表 → 无证据。
+	if _, ok := PickLatest(nil); ok {
+		t.Fatal("空诊断列表不应提供证据")
+	}
+	// 全为零统计量的占位诊断 → 不算证据。
+	empty := []model.ResidualAnalysis{
+		{ID: 1, Kind: model.ResidualRandom}, // DOF=0 且所有统计量=0
+	}
+	if _, ok := PickLatest(empty); ok {
+		t.Fatal("零统计量的空诊断不应作为证据")
+	}
+	// inconclusive 即便带统计量也不算已完成的诊断证据。
+	incon := []model.ResidualAnalysis{
+		{ID: 2, Kind: model.ResidualInconclusive, DegreesOfFreedom: 12, RSquared: 0.5},
+	}
+	if _, ok := PickLatest(incon); ok {
+		t.Fatal("inconclusive 诊断不应作为证据")
+	}
+	// 真实完成的诊断（带自由度与统计量）→ 取最新。
+	good := []model.ResidualAnalysis{
+		{ID: 3, Kind: model.ResidualSystematic, DegreesOfFreedom: 10, RSquared: 0.8},
+		{ID: 4, Kind: model.ResidualRandom, DegreesOfFreedom: 12, RSquared: 0.99},
+	}
+	got, ok := PickLatest(good)
+	if !ok {
+		t.Fatal("有效诊断应作为证据返回")
+	}
+	if got.ID != 4 {
+		t.Fatalf("应取最新诊断 #4，实际 #%d", got.ID)
+	}
+	// 仅卡方非零也算真实证据（DOF 未单独记录时）。
+	chiOnly := []model.ResidualAnalysis{
+		{ID: 5, Kind: model.ResidualRandom, ChiSquared: 1.5},
+	}
+	if _, ok := PickLatest(chiOnly); !ok {
+		t.Fatal("带非零卡方的诊断应作为证据")
+	}
+}
+
 func TestCompareScoresRanking(t *testing.T) {
 	cands := []ScoreParams{
 		{FitID: 1, TopologyID: 1, TopologyName: "A", RSquared: 0.95, WeightedRMS: 0.05, ParamCount: 3},

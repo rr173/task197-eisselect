@@ -142,6 +142,35 @@ func systematicBands(actives []fitting.DataPoint, r []float64, meanMag float64) 
 	return worst.mean, worst.lo, worst.hi, model.ResidualRandom
 }
 
+// PickLatest 从一组残差诊断记录中挑出"有效的最新证据"。
+//
+// 模型比较与结论创建必须建立在候选拟合已经完成残差诊断的证据上，
+// 不能用零统计量的空诊断直接发布。一个残差诊断视为有效证据，当且仅当：
+//   - 它是真实计算出的诊断（非占位空诊断）：自由度 > 0 或
+//     至少一项拟合质量统计量（卡方 / 加权 RMS / R²）非零；
+//   - Kind 不是 inconclusive（inconclusive 表示样本不足、未真正完成诊断）。
+//
+// 多份有效记录时取 ID 最大者（最新）。找不到任何有效证据时返回 ok=false。
+func PickLatest(analyses []model.ResidualAnalysis) (model.ResidualAnalysis, bool) {
+	var best model.ResidualAnalysis
+	found := false
+	for _, a := range analyses {
+		if a.Kind == model.ResidualInconclusive {
+			continue
+		}
+		if a.DegreesOfFreedom <= 0 &&
+			a.ChiSquared == 0 && a.WeightedRMS == 0 && a.RSquared == 0 &&
+			a.ReducedChi2 == 0 {
+			continue
+		}
+		if !found || a.ID > best.ID {
+			best = a
+			found = true
+		}
+	}
+	return best, found
+}
+
 func meanSq(v []float64) float64 {
 	if len(v) == 0 {
 		return 0

@@ -29,30 +29,30 @@ func (a *App) CreateConclusion(req model.CreateConclusionRequest) (*model.Conclu
 				"候选任务 %d 属于数据集 %d，与比较组数据集 %d 不一致",
 				cand.FitID, task.DatasetID, req.DatasetID)
 		}
-		// 取该任务的残差诊断。
+		// 取该任务的残差诊断。模型比较与结论创建必须建立在候选拟合
+		// 已经完成残差诊断的证据上：没有诊断记录（或为空统计量的
+		// 占位诊断）的候选不允许进入比较组，否则会用零分惩罚所有候选。
 		analyses, err := a.Store.ListResidualsByTask(cand.FitID)
 		if err != nil {
 			return nil, nil, err
 		}
-		var r2, rchi2, rms float64
-		paramCount := 0
-		if len(analyses) > 0 {
-			r2 = analyses[0].RSquared
-			rchi2 = analyses[0].ReducedChi2
-			rms = analyses[0].WeightedRMS
+		latest, ok := diagnose.PickLatest(analyses)
+		if !ok {
+			return nil, nil, model.Errorf(model.ErrStateForbidden,
+				"候选任务 %d 缺少残差诊断证据，无法纳入比较组", cand.FitID)
 		}
 		top, err := a.Store.GetTopology(task.TopologyID)
 		if err != nil {
 			return nil, nil, err
 		}
-		paramCount = top.ParamCount
+		paramCount := top.ParamCount
 		scores = append(scores, diagnose.ScoreParams{
 			FitID:        task.ID,
 			TopologyID:   task.TopologyID,
 			TopologyName: top.Name,
-			RSquared:     r2,
-			ReducedChi2:  rchi2,
-			WeightedRMS:  rms,
+			RSquared:     latest.RSquared,
+			ReducedChi2:  latest.ReducedChi2,
+			WeightedRMS:  latest.WeightedRMS,
 			ParamCount:   paramCount,
 		})
 	}
@@ -68,6 +68,9 @@ func (a *App) CreateConclusion(req model.CreateConclusionRequest) (*model.Conclu
 //
 // 语义：若数据集已有已发布结论，必须显式替代（supersede），
 // 不允许直接覆盖（ErrAlreadyPublished / ErrStateForbidden）。
+//
+// 证据要求：发布必须建立在胜出候选已完成残差诊断的证据上，
+// 不能用零统计量的空诊断直接发布。
 func (a *App) PublishConclusion(id, selectedFitID, selectedTopologyID int64,
 	rationale string, supersedesID int64) (*model.Conclusion, error) {
 	c, err := a.Store.GetConclusion(id)
@@ -91,6 +94,16 @@ func (a *App) PublishConclusion(id, selectedFitID, selectedTopologyID int64,
 	}
 	if c.SelectedFitID == 0 {
 		return nil, model.NewError(model.ErrInvalidInput, "结论未绑定胜出拟合任务")
+	}
+
+	// 发布证据校验：胜出拟合必须有真实完成的残差诊断，否则拒绝发布。
+	analyses, err := a.Store.ListResidualsByTask(c.SelectedFitID)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := diagnose.PickLatest(analyses); !ok {
+		return nil, model.Errorf(model.ErrStateForbidden,
+			"胜出拟合 %d 缺少残差诊断证据，禁止发布", c.SelectedFitID)
 	}
 
 	if existing != nil {
