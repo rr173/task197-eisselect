@@ -84,6 +84,17 @@ func (a *App) PublishConclusion(id, selectedFitID, selectedTopologyID int64,
 
 	// 绑定胜出候选（若入参未指定则要求已绑定）。
 	if selectedFitID > 0 {
+		// 发布前跨实体校验：取拟合任务，确认它收敛、属于本结论数据集，
+		// 且绑定拓扑就是该任务真实绑定的拓扑，禁止跨数据集 / 跨拓扑绑定。
+		task, err := a.Store.GetFitTask(selectedFitID)
+		if err != nil {
+			return nil, err
+		}
+		if err := conclusion.ValidatePublishCandidate(
+			c.DatasetID, task.DatasetID, task.TopologyID,
+			selectedFitID, selectedTopologyID, task.Status); err != nil {
+			return nil, err
+		}
 		c, err = a.Store.SetConclusionCandidate(id, selectedFitID, selectedTopologyID, rationale)
 		if err != nil {
 			return nil, err

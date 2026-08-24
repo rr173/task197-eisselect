@@ -59,6 +59,29 @@ func ValidatePublish(current model.ConclusionStatus, supersedesID int64,
 	return nil
 }
 
+// ValidatePublishCandidate 校验发布前的跨实体一致性：
+// 胜出的拟合任务必须收敛，且属于该结论的数据集；绑定的拓扑必须是
+// 该拟合任务真实绑定的拓扑。任何不一致都意味着跨数据集 / 跨拓扑
+// 绑定了候选，发布是冻结点，必须在写入前拒绝。
+func ValidatePublishCandidate(conclusionDatasetID, fitDatasetID, fitTopologyID,
+	selectedFitID, selectedTopologyID int64, fitStatus model.FitTaskStatus) error {
+	if fitStatus != model.FitConverged {
+		return model.Errorf(model.ErrStateForbidden,
+			"胜出拟合任务 %d 状态 %s 非 converged", selectedFitID, fitStatus)
+	}
+	if fitDatasetID != conclusionDatasetID {
+		return model.Errorf(model.ErrConflict,
+			"胜出拟合任务 %d 属于数据集 %d，与结论数据集 %d 不一致",
+			selectedFitID, fitDatasetID, conclusionDatasetID)
+	}
+	if fitTopologyID != selectedTopologyID {
+		return model.Errorf(model.ErrConflict,
+			"绑定拓扑 %d 与拟合任务 %d 真实拓扑 %d 不一致",
+			selectedTopologyID, selectedFitID, fitTopologyID)
+	}
+	return nil
+}
+
 // NextVersion 返回替代旧结论后的新版本号（旧版本 + 1）。
 func NextVersion(oldVersion int) int {
 	return oldVersion + 1

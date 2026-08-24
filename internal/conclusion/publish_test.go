@@ -52,3 +52,26 @@ func TestValidatePublish(t *testing.T) {
 		t.Fatal("已发布状态再发布应被拒绝")
 	}
 }
+
+func TestValidatePublishCandidate(t *testing.T) {
+	// 收敛 + 同数据集 + 拓扑匹配 → 通过。
+	if err := ValidatePublishCandidate(
+		1, 1, 7, 9, 7, model.FitConverged); err != nil {
+		t.Fatalf("一致的胜出候选应合法: %v", err)
+	}
+	// 非 converged 拒绝。
+	if err := ValidatePublishCandidate(
+		1, 1, 7, 9, 7, model.FitRunning); err == nil {
+		t.Fatal("非 converged 任务应被拒绝")
+	}
+	// 拟合任务属于别的数据集拒绝（跨数据集绑定）。
+	if err := ValidatePublishCandidate(
+		1, 2, 7, 9, 7, model.FitConverged); err == nil {
+		t.Fatal("跨数据集绑定胜出任务应被拒绝")
+	}
+	// 绑定拓扑与拟合任务真实拓扑不一致拒绝（跨拓扑绑定）。
+	if err := ValidatePublishCandidate(
+		1, 1, 7, 9, 8, model.FitConverged); err == nil {
+		t.Fatal("拓扑与拟合任务真实拓扑不一致应被拒绝")
+	}
+}
