@@ -49,11 +49,13 @@ func (s *Store) GetMask(id int64) (*model.BandMask, error) {
 	return &m, nil
 }
 
-// ListMasks 查询数据集的激活屏蔽。
+// ListMasks 查询数据集的激活屏蔽。已 removed 的屏蔽是生命周期终结的
+// 软删除记录（保留证据），不应再出现在活动屏蔽查询与后续屏蔽列表中，
+// 故按 status 过滤，避免屏蔽状态在查询链路中残留。
 func (s *Store) ListMasks(datasetID int64) ([]model.BandMask, error) {
 	rows, err := s.db.Query(`
 		SELECT id, dataset_id, freq_lo_hz, freq_hi_hz, reason, status, created_at
-		FROM band_masks WHERE dataset_id = ? ORDER BY id`, datasetID)
+		FROM band_masks WHERE dataset_id = ? AND status = 'active' ORDER BY id`, datasetID)
 	if err != nil {
 		return nil, err
 	}
